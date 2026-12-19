@@ -1,0 +1,23 @@
+name: Class join invitation
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  invite:
+    if: github.event_name == 'workflow_dispatch' || github.event.issue.title == '班级代码共创申请'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate application and send invitation
+        run: node scripts/invite.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          INVITE_CONFIG: ${{ secrets.INVITE_CONFIG }}
