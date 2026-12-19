@@ -3,12 +3,17 @@ on:
   issues:
     types: [opened]
   workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Existing open application to retry (empty runs a credential check)
+        required: false
+        type: string
 permissions:
   contents: read
   issues: write
 jobs:
   invite:
-    if: github.event_name == 'workflow_dispatch' || github.event.issue.title == '班级代码共创申请'
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.issue.title, '班级代码共创申请') || startsWith(github.event.issue.body, 'CQUPT-JOIN-V1')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

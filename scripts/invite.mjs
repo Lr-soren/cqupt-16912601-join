@@ -9,10 +9,14 @@ const appId = 6262170;
 const title = '班级代码共创申请';
 const acceptURL = `https://github.com/${targetRepo}/invitations`;
 
+function isApplication(issue) {
+  return issue?.title?.startsWith(title) || issue?.body?.trimStart().startsWith('CQUPT-JOIN-V1');
+}
+
 export function verifyApplication(event, config, now = Math.floor(Date.now() / 1000)) {
   const issue = event.issue;
   const login = issue?.user?.login?.toLowerCase();
-  if (event.action !== 'opened' || issue?.title !== title || issue?.pull_request || issue?.user?.type !== 'User' || issue.user.id !== event.sender?.id || !/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(login || '') || login.includes('--')) return false;
+  if (event.action !== 'opened' || !isApplication(issue) || issue?.pull_request || issue?.user?.type !== 'User' || issue.user.id !== event.sender?.id || !/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(login || '') || login.includes('--')) return false;
   const parsed = /^CQUPT-JOIN-V1\r?\nexpires=(\d{10})\r?\nproof=([A-Za-z0-9_-]{43})$/.exec((issue.body || '').trim());
   if (!parsed || !/^[A-Za-z0-9_-]{43}$/.test(config.key || '') || Number(parsed[1]) !== config.expires || now >= config.expires) return false;
   const expected = createHmac('sha256', Buffer.from(config.key, 'base64url')).update(`ic16912601-join-v1\n${login}\n${parsed[1]}`).digest();
@@ -61,20 +65,27 @@ async function reply(issue, message, close = true) {
 
 async function run() {
   if (process.env.GITHUB_REPOSITORY !== intakeRepo) throw Error('Unexpected intake repository');
-  const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
+  let event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
   if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
-    const config = JSON.parse(process.env.INVITE_CONFIG || '{}');
-    if (!/^[A-Za-z0-9_-]{43}$/.test(config.key || '') || !Number.isSafeInteger(config.expires) || config.expires <= Date.now() / 1000) throw Error('Invitation configuration is invalid or expired');
-    const token = await installationToken(process.env.APP_PRIVATE_KEY);
-    const result = await github(`/repos/${targetRepo}/collaborators/Lr-soren/permission`, token);
-    if (result.data?.permission !== 'admin') throw Error('Repository access check failed');
-    console.log('Invitation configuration and scoped GitHub App access verified.');
-    return;
+    const issueNumber = String(event.inputs?.issue_number || '').trim();
+    if (!issueNumber) {
+      const config = JSON.parse(process.env.INVITE_CONFIG || '{}');
+      if (!/^[A-Za-z0-9_-]{43}$/.test(config.key || '') || !Number.isSafeInteger(config.expires) || config.expires <= Date.now() / 1000) throw Error('Invitation configuration is invalid or expired');
+      const token = await installationToken(process.env.APP_PRIVATE_KEY);
+      const result = await github(`/repos/${targetRepo}/collaborators/Lr-soren/permission`, token);
+      if (result.data?.permission !== 'admin') throw Error('Repository access check failed');
+      console.log('Invitation configuration and scoped GitHub App access verified.');
+      return;
+    }
+    if (!/^[1-9][0-9]{0,9}$/.test(issueNumber)) throw Error('Invalid issue number');
+    const { data: issue } = await github(`/repos/${intakeRepo}/issues/${issueNumber}`, process.env.GITHUB_TOKEN);
+    if (issue.state !== 'open' || issue.pull_request) throw Error('Only open applications can be retried');
+    event = { action: 'opened', issue, sender: issue.user };
   }
-  if (process.env.GITHUB_EVENT_NAME !== 'issues' || event.action !== 'opened' || event.issue?.title !== title) return;
+  if (!['issues', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME) || event.action !== 'opened' || !isApplication(event.issue)) return;
   const config = JSON.parse(process.env.INVITE_CONFIG || '{}');
   if (!verifyApplication(event, config)) {
-    await reply(event.issue, '申请未通过验证。请使用班级邀请链接重新生成申请，并确认提交 Issue 的 GitHub 账号与填写的用户名一致。');
+    await reply(event.issue, '申请未通过验证。请在 GitHub 头像菜单查看自己的账号名（@ 后面的英文用户名），使用班级邀请链接重新填写这个账号名，再使用同一个 GitHub 账号提交申请。请保留自动生成的申请正文。');
     return;
   }
   try {
