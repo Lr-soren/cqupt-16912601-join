@@ -17,7 +17,7 @@ export function verifyApplication(event, config, now = Math.floor(Date.now() / 1
   const issue = event.issue;
   const login = issue?.user?.login?.toLowerCase();
   if (event.action !== 'opened' || !isApplication(issue) || issue?.pull_request || issue?.user?.type !== 'User' || issue.user.id !== event.sender?.id || !/^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/.test(login || '') || login.includes('--')) return false;
-  const parsed = /^CQUPT-JOIN-V1\r?\nexpires=(\d{10})\r?\nproof=([A-Za-z0-9_-]{43})$/.exec((issue.body || '').trim());
+  const parsed = /^CQUPT-JOIN-V1\r?\nexpires=(\d{10})\r?\nproof=([A-Za-z0-9_-]{43})(?:\r?\n|$)/.exec((issue.body || '').trim());
   if (!parsed || !/^[A-Za-z0-9_-]{43}$/.test(config.key || '') || Number(parsed[1]) !== config.expires || now >= config.expires) return false;
   const expected = createHmac('sha256', Buffer.from(config.key, 'base64url')).update(`ic16912601-join-v1\n${login}\n${parsed[1]}`).digest();
   const given = Buffer.from(parsed[2], 'base64url');
